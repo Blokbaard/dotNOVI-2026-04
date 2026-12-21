@@ -1,0 +1,26 @@
+# Base image
+FROM node:24-alpine3.25
+
+# Set working directory
+WORKDIR /app
+
+# Copy dependency files
+COPY package*.json ./
+
+# Install production dependencies
+RUN npm ci --omit=dev
+
+# Copy application source code
+COPY src ./src
+
+# Set production environment
+ENV NODE_ENV=production
+
+# Run application as non-root user
+USER node
+
+# Document application port
+EXPOSE 3000
+
+# Start application
+CMD ["npm", "start"]
