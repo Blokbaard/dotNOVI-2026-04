@@ -1,0 +1,42 @@
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dotnovi:compose
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: ${NODE_ENV}
+      PORT: ${PORT}
+      DATABASE_URL: postgresql://dotnovi:${DB_PASSWORD}@postgres:5432/dotnovi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dotnovi-network
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: dotnovi
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: dotnovi
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./src/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dotnovi -d dotnovi"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dotnovi-network
+
+networks:
+  dotnovi-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
