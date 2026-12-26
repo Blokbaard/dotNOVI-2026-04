@@ -213,3 +213,46 @@ dotNOVI-app/
    ```bash
    curl http://localhost:3000/health
    ```
+## Versioning and Health Endpoints
+
+| Endpoint | Description |
+|---|---|
+| GET /version | Returns application name, version and Git commit SHA |
+| GET /health/live | Checks if the HTTP server is running |
+| GET /health/ready | Checks PostgreSQL availability |
+| GET /health | Legacy endpoint, equivalent to /health/ready |
+
+### Versioning
+
+The application version is retrieved from package.json.
+The deployed Git commit is provided through the APP_COMMIT_SHA
+environment variable.
+
+If APP_COMMIT_SHA is not configured, the endpoint returns "unknown".
+
+### Health Checks
+
+Liveness is independent of PostgreSQL and returns HTTP 200
+when the HTTP server is responding.
+
+Readiness returns HTTP 200 when PostgreSQL is available
+and HTTP 503 when the database is unavailable.
+
+The legacy /health endpoint remains available for compatibility.
+
+During the initial Azure deployment without PostgreSQL,
+use /health/live for availability probes.
+
+### Testing
+
+The endpoints can be tested using:
+
+```bash
+curl -i http://localhost:3000/version
+curl -i http://localhost:3000/health/live
+curl -i http://localhost:3000/health/ready
+curl -i http://localhost:3000/health
+```
+
+Automated tests are implemented using Jest and Supertest.
+Database dependencies are mocked during testing.
