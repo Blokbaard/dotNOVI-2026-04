@@ -25,7 +25,7 @@ De CI/CD-pipeline bestaat uit de volgende onderdelen:
 | Container Registry | acrdotnoviblokbaard |
 | Registry SKU | Basic |
 | Autorisatiemodel | RBAC Registry Permissions |
-| Registry admin | Uitgeschakeld (te controleren) |
+| Registry admin | Uitgeschakeld (geverifieerd via Azure CLI) |
 | Container App | ca-dotnovi-lab |
 | Container Environment | cae-dotnovi-lab |
 | Workload profile | Consumption |
@@ -36,7 +36,7 @@ De CI/CD-pipeline bestaat uit de volgende onderdelen:
 | Target port | 3000 |
 | Revision mode | Single |
 
-Bovenstaande tabel beschrijft de beoogde configuratie.
+De registry-SKU, adminstatus, CPU, geheugen, schaalgrenzen, workload profile en revision mode zijn gecontroleerd via Azure CLI.
 
 Het Consumption-model en de ingestelde schaalgrenzen
 beperken het resourcegebruik. De Basic ACR is voldoende
@@ -60,9 +60,14 @@ De Container App krijgt een eigen system-assigned managed
 identity. Hierdoor blijven publicatie en het ophalen van
 images gescheiden.
 
-De bestaande Resource Group-rollen zijn overgenomen uit
-de voorbereiding. De noodzaak en verdere beperking van
-deze scopes worden bij de eindcontrole beoordeeld.
+De toegewezen rollen zijn gecontroleerd via Azure IAM.
+De ACR-rollen zijn beperkt tot de eigen Container Registry.
+De Reader- en Container Apps Contributor-rollen zijn
+beperkt tot de Resource Group van de oefenomgeving.
+
+Verdere beperking van deze rollen is een mogelijke
+securityverbetering. De huidige configuratie is functioneel
+geverifieerd, maar niet bewezen minimaal noodzakelijk.
 
 ## 4. Herleidbaarheid van deployments
 
@@ -81,12 +86,12 @@ worden vergeleken.
 
 | Controle | Deployment 1 | Deployment 2 |
 |---|---|---|
-| Commit-SHA | Nog invullen | Nog invullen |
-| Image-tag in ACR | Nog invullen | Nog invullen |
-| /version | Nog invullen | Nog invullen |
-| GitHub Actions-run | Nog invullen | Nog invullen |
-| Actieve revisie | Nog invullen | Nog invullen |
-| /health/live | Nog invullen | Nog invullen |
+| Commit-SHA | 4837fe88b3260aefa255f4dd989d111735ea64da | d32e43af6cf3e8a48959341c68c925e2aaf56f1f |
+| Image-tag in ACR | 4837fe88b3260aefa255f4dd989d111735ea64da | d32e43af6cf3e8a48959341c68c925e2aaf56f1f |
+| /version | SHA match | SHA match |
+| GitHub Actions-run | #22 - Success | #25 - Success |
+| Actieve revisie | Succesvol gedeployed | 0000002 (later vervangen) |
+| /health/live | HTTP 200 | HTTP 200 |
 
 ### Health checks
 
@@ -101,12 +106,78 @@ de container en de HTTP-service correct functioneren.
 
 ### 5.1 Falende CI-controle
 
-Nog invullen na uitvoering van de negatieve test.
+Op 27 december 2026 is bewust een falende CI-test
+uitgevoerd om deployment protection te controleren.
+
+- Falende commit: `41446bf`
+- Node.js 18, 20 en 24: CI-controles mislukt.
+- Build-job: overgeslagen.
+- Publish-job: overgeslagen.
+- Azure bleef de vorige succesvolle commit draaien:
+  `d32e43af6cf3e8a48959341c68c925e2aaf56f1f`
+- De applicatie bleef bereikbaar.
+- /health/live bleef HTTP 200 retourneren.
+
+Hiermee is aangetoond dat een falende CI-controle
+voorkomt dat de betreffende code naar Azure wordt gedeployed.
+
+#### Herstel
+
+De bewust falende commit is teruggedraaid met git revert.
+
+- Herstelcommit: `dad019a8367f2045c42427768bc5910ce65ef20c`
+- GitHub Actions-run: #27.
+- Resultaat: Success.
+- Totale doorlooptijd: 2 minuten en 25 seconden.
+- Alle tests, build en publish succesvol.
+- Lokale commit-SHA en Azure /version komen overeen.
+- Git working tree clean.
+
+De pipeline functioneert na het herstel weer correct.
 
 ### 5.2 Revisiestatus en logging
 
-Nog invullen op basis van de daadwerkelijke
-Azure-revisiestatus, console logs en system logs.
+De Azure-infrastructuur is op 27 december 2026
+gecontroleerd via Azure Cloud Shell.
+
+| Controle | Resultaat |
+|---|---|
+| Registry admin | False |
+| Actieve revisie | ca-dotnovi-lab--0000003 |
+| Health state | Healthy |
+| Provisioning state | Provisioned |
+| Traffic weight | 100% |
+| Actieve replicas tijdens controle | 1 |
+| Image-tag | dad019a8367f2045c42427768bc5910ce65ef20c |
+| Aantal aangetroffen SHA-tags | 3 |
+
+#### Console logs
+
+De applicatie luistert op TCP-poort 3000.
+De logs bevestigen dat DATABASE_URL ontbreekt.
+
+Hierdoor is PostgreSQL niet beschikbaar en retourneert
+/health/ready HTTP 503. De HTTP-service blijft actief
+en /health/live retourneert HTTP 200.
+
+De databasefunctionaliteit valt buiten de afgeronde
+deploymentverificatie en moet nog worden ingericht.
+
+#### System logs
+
+De system logs bevestigen:
+
+- Successfully pulled image.
+- ContainerCreated.
+- ContainerStarted.
+- Stoppen van KEDA-monitoring voor de vorige revisie.
+- Verwijderen van het oude KEDA ScaledObject.
+
+De KEDA-waarschuwing heeft betrekking op revisie
+0000002 en niet op de actieve revisie 0000003.
+
+De juiste SHA-tagged Docker-image is succesvol
+opgehaald uit de private Azure Container Registry.
 
 ### 5.3 Foutscenario – Verkeerde target port
 
@@ -154,3 +225,30 @@ via HTTPS of /health/live HTTP 200 retourneert.
 
 Microsoft Learn:
 https://learn.microsoft.com/en-us/azure/container-apps/troubleshoot-target-port-settings
+
+
+## 6. Eindconclusie
+
+De CI/CD-pipeline is functioneel geverifieerd.
+
+- Automatische tests en codekwaliteitscontroles.
+- Automatische Docker-build.
+- Azure-authenticatie via OIDC.
+- Publicatie naar een private Container Registry.
+- Image pull via managed identity.
+- Automatische deployment naar Azure Container Apps.
+- Herleidbaarheid via volledige Git-commit-SHA.
+- Automatische verificatie van versie en liveness.
+- Bescherming tegen deployment bij falende CI.
+- Succesvol herstel via git revert.
+- Controle van revisies en Azure-logging.
+
+De deploymentfunctionaliteit is succesvol aangetoond.
+
+Openstaand aandachtspunt: PostgreSQL is nog niet
+geconfigureerd. De volledige databasefunctionaliteit
+is daarom nog niet operationeel.
+
+Het beschreven target-port-foutscenario is een
+theoretisch troubleshootingscenario en is niet
+daadwerkelijk opgewekt tijdens deze eindcontrole.
